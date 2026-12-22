@@ -1,0 +1,14 @@
+{
+  "name": "daily-knowledge-push",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "每天通过 GitHub Actions 将三条知识内容推送到 ntfy",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test"
+  }
+}

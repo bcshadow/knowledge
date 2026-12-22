@@ -1,0 +1,53 @@
+name: 每日知识推送
+
+on:
+  schedule:
+    # GitHub Actions 的 cron 使用 UTC，以下两条分别对应北京时间 08:30 和 22:00
+    - cron: '30 0 * * *'  # 北京时间每天 08:30
+    - cron: '0 14 * * *'  # 北京时间每天 22:00
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: '推送时段'
+        required: true
+        default: morning
+        type: choice
+        options:
+          - morning
+          - evening
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-knowledge-push
+  cancel-in-progress: false
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TIANAPI_KEY: ${{ secrets.TIANAPI_KEY }}
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+      NTFY_SERVER: ${{ vars.NTFY_SERVER }}
+      TENWHY_TYPEID: ${{ vars.TENWHY_TYPEID }}
+      TENWHY_NUM: ${{ vars.TENWHY_NUM }}
+      TENWHY_PAGE: ${{ vars.TENWHY_PAGE }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v5
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: 推送早报（北京时间 08:30）
+        if: github.event.schedule == '30 0 * * *' || inputs.slot == 'morning'
+        run: node src/index.js morning
+
+      - name: 推送晚报（北京时间 22:00）
+        if: github.event.schedule == '0 14 * * *' || inputs.slot == 'evening'
+        run: node src/index.js evening
