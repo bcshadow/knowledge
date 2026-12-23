@@ -40,6 +40,10 @@ function requireEntryText(value, field, index) {
   return value.trim();
 }
 
+function escapeLinkText(text) {
+  return text.replace(/([\\[\]])/g, '\\$1');
+}
+
 export function formatEntries(entries) {
   if (!Array.isArray(entries) || entries.length === 0) {
     throw new TypeError('formatEntries 至少需要一条内容');
@@ -50,9 +54,12 @@ export function formatEntries(entries) {
     .map((entry, index) => {
       const content = requireEntryText(entry?.content, 'content', index);
       const title = entry?.title == null ? null : requireEntryText(entry.title, 'title', index);
+      const url = typeof entry?.url === 'string' && entry.url.trim() ? entry.url.trim() : null;
+      const displayTitle =
+        title !== null && url !== null ? `[${escapeLinkText(title)}](${url})` : title;
       const lines = [];
-      if (title !== null) {
-        lines.push(numbered ? `${index + 1}. ${title}` : title);
+      if (displayTitle !== null) {
+        lines.push(numbered ? `${index + 1}. ${displayTitle}` : displayTitle);
       } else if (numbered) {
         lines.push(`${index + 1}.`);
       }

@@ -33,6 +33,26 @@ test('十万个为什么单条不加编号，多条按编号并用空行分隔',
   assert.throws(() => formatEntries([{ title: '只有标题', content: '  ' }]), /第 1 条缺少 content/);
 });
 
+test('带 url 的条目标题渲染为 Markdown 链接并转义标题符号', () => {
+  assert.equal(
+    formatEntries([
+      {
+        title: '《Apex英雄》封禁多个开挂者',
+        content: '反作弊措施已奏效。',
+        url: 'https://dj.sina.com.cn/article/nkezefv8241727.shtml',
+      },
+    ]),
+    '[《Apex英雄》封禁多个开挂者](https://dj.sina.com.cn/article/nkezefv8241727.shtml)\n反作弊措施已奏效。',
+  );
+  assert.equal(
+    formatEntries([
+      { title: '标题 [含方括号]', content: '内容', url: 'https://example.com/a' },
+      { title: '第二条', content: '内容二', url: 'https://example.com/b' },
+    ]),
+    '1. [标题 \\[含方括号\\]](https://example.com/a)\n内容\n\n2. [第二条](https://example.com/b)\n内容二',
+  );
+});
+
 test('按固定顺序生成三项内容，短内容不裁剪', () => {
   const message = composeMessage([
     {

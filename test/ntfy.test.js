@@ -19,6 +19,7 @@ test('通过 JSON 发布到默认服务器，未配置令牌时不带鉴权头',
   assert.equal(captured.url, 'https://ntfy.sh/');
   assert.equal(captured.init.method, 'POST');
   assert.equal(captured.init.headers['Content-Type'], 'application/json');
+  assert.equal(captured.init.headers.Markdown, 'yes');
   assert.equal(captured.init.headers.Authorization, undefined);
   assert.deepEqual(JSON.parse(captured.init.body), {
     topic: 'daily-topic_1',

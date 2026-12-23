@@ -92,6 +92,7 @@ test('GET 六个接口并解析成功返回', async (t) => {
           list: [
             {
               title: '《Apex英雄》封禁多个开挂者',
+              url: '//dj.sina.com.cn/article/nkezefv8241727.shtml',
               description: '重生娱乐采取反作弊措施。',
               source: '新浪电竞',
               ctime: '2021-03-18 16:35',
@@ -106,6 +107,7 @@ test('GET 六个接口并解析成功返回', async (t) => {
           {
             title: '《Apex英雄》封禁多个开挂者',
             content: '重生娱乐采取反作弊措施。\n来源：新浪电竞 · 2021-03-18 16:35',
+            url: 'https://dj.sina.com.cn/article/nkezefv8241727.shtml',
           },
         ],
       },
@@ -162,6 +164,29 @@ test('十万个为什么返回多条时全部解析', async () => {
   });
 });
 
+test('电竞资讯 url 支持协议相对地址并忽略缺失或非 http/https 地址', async () => {
+  const fetchImpl = async () =>
+    jsonResponse({
+      code: 200,
+      msg: 'success',
+      result: {
+        list: [
+          { title: '协议相对地址', url: ' //example.com/news/1 ' },
+          { title: '绝对地址', url: 'http://example.com/news/2' },
+          { title: '危险协议', url: 'javascript:alert(1)' },
+          { title: '缺少地址' },
+        ],
+      },
+    });
+
+  const data = await fetchItem(getItem('esports'), { apiKey: 'key', fetchImpl });
+
+  assert.deepEqual(
+    data.entries.map((entry) => entry.url),
+    ['https://example.com/news/1', 'http://example.com/news/2', undefined, undefined],
+  );
+});
+
 test('只把非空的 params 附加到请求地址', async () => {
   let capturedUrl;
   const fetchImpl = async (url) => {
@@ -215,6 +240,57 @@ test('业务码非 200 不重试，错误中不包含 API Key', async () => {
   );
   assert.equal(calls, 1);
   assert.equal(sleeps, 0);
+});
+
+test('业务码 130 按延迟重试，第三次成功', async () => {
+  let calls = 0;
+  const delays = [];
+  const fetchImpl = async () => {
+    calls += 1;
+    if (calls <= 2) {
+      return jsonResponse({ code: 130, msg: '请求接口频率超过限制' });
+    }
+    return jsonResponse({ code: 200, msg: 'success', result: { content: '成功内容' } });
+  };
+
+  const data = await fetchItem(getItem('healthtip'), {
+    apiKey: 'key',
+    fetchImpl,
+    sleep: async (ms) => {
+      delays.push(ms);
+    },
+  });
+
+  assert.deepEqual(data, { entries: [{ content: '成功内容' }] });
+  assert.equal(calls, 3);
+  assert.deepEqual(delays, [1000, 2000]);
+});
+
+test('业务码 130 重试耗尽后抛出最后一次错误', async () => {
+  let calls = 0;
+  const delays = [];
+  const fetchImpl = async () => {
+    calls += 1;
+    return jsonResponse({ code: 130, msg: '请求接口频率超过限制' });
+  };
+
+  await assert.rejects(
+    fetchItem(getItem('healthtip'), {
+      apiKey: 'key',
+      fetchImpl,
+      sleep: async (ms) => {
+        delays.push(ms);
+      },
+    }),
+    (error) => {
+      assert.ok(error instanceof TianapiError);
+      assert.equal(error.code, 130);
+      assert.match(error.message, /healthtip：业务错误 \[130\]：请求接口频率超过限制/);
+      return true;
+    },
+  );
+  assert.equal(calls, 3);
+  assert.deepEqual(delays, [1000, 2000]);
 });
 
 test('缺少列表或正文时视为格式异常且不重试', async (t) => {

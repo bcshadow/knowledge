@@ -62,6 +62,7 @@ export async function publishNtfy({
   const headers = {
     'Content-Type': 'application/json',
     Accept: 'application/json',
+    Markdown: 'yes',
   };
   const trimmedToken = typeof token === 'string' ? token.trim() : '';
   if (trimmedToken) {

@@ -10,6 +10,10 @@ import {
 } from './message.js';
 import { DEFAULT_SERVER, publishNtfy } from './ntfy.js';
 
+export const REQUEST_INTERVAL_MS = 500;
+
+const sleepDefault = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 function parseIntegerSetting(
   rawValue,
   name,
@@ -73,7 +77,8 @@ export async function run({
   maxBytes = MAX_MESSAGE_BYTES,
   timeoutMs,
   retryDelaysMs,
-  sleep,
+  sleep = sleepDefault,
+  requestIntervalMs = REQUEST_INTERVAL_MS,
 } = {}) {
   assertSlot(slot);
   const config = readConfig(env);
@@ -82,7 +87,10 @@ export async function run({
   const sections = [];
   const failedHeadings = [];
 
-  for (const item of ITEMS) {
+  for (const [index, item] of ITEMS.entries()) {
+    if (index > 0) {
+      await sleep(requestIntervalMs);
+    }
     try {
       const data = await fetchItem(item, {
         apiKey: config.apiKey,

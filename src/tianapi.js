@@ -15,6 +15,23 @@ function optionalText(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
+function normalizeArticleUrl(value) {
+  const raw = optionalText(value);
+  if (!raw) {
+    return null;
+  }
+  const candidate = raw.startsWith('//') ? `https:${raw}` : raw;
+  try {
+    const url = new URL(candidate);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      return null;
+    }
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
 function parseTenwhy(result) {
   const list = result?.list;
   if (!Array.isArray(list) || list.length === 0) {
@@ -67,9 +84,14 @@ function parseEsports(result) {
       const description = optionalText(entry?.description);
       const source = optionalText(entry?.source);
       const ctime = optionalText(entry?.ctime);
+      const url = normalizeArticleUrl(entry?.url);
       const meta = [source, ctime].filter(Boolean).join(' · ');
       const parts = [description, meta ? `来源：${meta}` : null].filter(Boolean);
-      return { title, content: parts.join('\n') || '暂无描述' };
+      return {
+        title,
+        content: parts.join('\n') || '暂无描述',
+        ...(url ? { url } : {}),
+      };
     }),
   };
 }
@@ -162,7 +184,10 @@ async function requestOnce(item, url, { fetchImpl, timeoutMs }) {
   if (data?.code !== 200) {
     const code = data?.code;
     const detail = typeof data?.msg === 'string' && data.msg.trim() ? data.msg.trim() : '未知错误';
-    throw new TianapiError(item.id, `业务错误 [${code ?? '未知'}]：${detail}`, { code });
+    throw new TianapiError(item.id, `业务错误 [${code ?? '未知'}]：${detail}`, {
+      code,
+      retryable: code === 130,
+    });
   }
 
   try {

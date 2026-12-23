@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readConfig, run } from '../src/index.js';
+import { REQUEST_INTERVAL_MS, readConfig, run } from '../src/index.js';
 
 const baseEnv = {
   TIANAPI_KEY: 'test-api-key',
@@ -60,6 +60,7 @@ function makeFetch({
             list: [
               {
                 title: '《Apex英雄》封禁多个开挂者',
+                url: '//dj.sina.com.cn/article/nkezefv8241727.shtml',
                 description: '反作弊措施已奏效。',
                 source: '新浪电竞',
                 ctime: '2021-03-18 16:35',
@@ -86,6 +87,8 @@ function makeFetch({
   return { fetchImpl, calls };
 }
 
+const noSleep = async () => {};
+
 function makeLogger() {
   const messages = [];
   return {
@@ -99,7 +102,7 @@ test('六项成功只发送一条通知并返回 0，电竞资讯使用固定参
   const { fetchImpl, calls } = makeFetch();
   const logger = makeLogger();
 
-  const exitCode = await run({ slot: 'morning', env: baseEnv, now: morningNow, fetchImpl, logger });
+  const exitCode = await run({ slot: 'morning', env: baseEnv, now: morningNow, fetchImpl, logger, sleep: noSleep });
 
   assert.equal(exitCode, 0);
   assert.deepEqual(
@@ -130,6 +133,7 @@ test('六项成功只发送一条通知并返回 0，电竞资讯使用固定参
   assert.equal(calls.ntfy.length, 1);
   assert.equal(calls.ntfy[0].method, 'POST');
   assert.equal(calls.ntfy[0].url, 'https://ntfy.sh/');
+  assert.equal(calls.ntfy[0].headers.Markdown, 'yes');
   assert.deepEqual(calls.ntfy[0].body, {
     topic: 'daily-knowledge-test',
     title: '每日早报 · 12月22日',
@@ -154,12 +158,50 @@ test('六项成功只发送一条通知并返回 0，电竞资讯使用固定参
       '宁可让亲人责备。',
       '',
       '【电竞资讯】',
-      '《Apex英雄》封禁多个开挂者',
+      '[《Apex英雄》封禁多个开挂者](https://dj.sina.com.cn/article/nkezefv8241727.shtml)',
       '反作弊措施已奏效。',
       '来源：新浪电竞 · 2021-03-18 16:35',
     ].join('\n'),
   });
   assert.equal(logger.messages.some((message) => message.includes('已推送：每日早报')), true);
+});
+
+test('六个接口按固定间隔串行请求，第一项前不等待', async () => {
+  const { fetchImpl } = makeFetch();
+  const events = [];
+  const timedFetch = async (url, init) => {
+    const parsed = new URL(String(url));
+    if (parsed.hostname === 'apis.tianapi.com') {
+      events.push(`请求：${parsed.pathname}`);
+    }
+    return fetchImpl(url, init);
+  };
+
+  const exitCode = await run({
+    slot: 'morning',
+    env: baseEnv,
+    now: morningNow,
+    fetchImpl: timedFetch,
+    logger: makeLogger(),
+    sleep: async (ms) => {
+      events.push(`等待：${ms}`);
+    },
+  });
+
+  assert.equal(exitCode, 0);
+  assert.deepEqual(events, [
+    '请求：/tenwhy/index',
+    `等待：${REQUEST_INTERVAL_MS}`,
+    '请求：/healthtip/index',
+    `等待：${REQUEST_INTERVAL_MS}`,
+    '请求：/qiaomen/index',
+    `等待：${REQUEST_INTERVAL_MS}`,
+    '请求：/dialogue/index',
+    `等待：${REQUEST_INTERVAL_MS}`,
+    '请求：/enmaxim/index',
+    `等待：${REQUEST_INTERVAL_MS}`,
+    '请求：/esports/index',
+  ]);
 });
 
 test('按配置附加 typeid/num/page，并按编号展示多条十万个为什么', async () => {
@@ -181,6 +223,7 @@ test('按配置附加 typeid/num/page，并按编号展示多条十万个为什�
     now: morningNow,
     fetchImpl,
     logger: makeLogger(),
+    sleep: noSleep,
   });
 
   assert.equal(exitCode, 0);
@@ -220,7 +263,7 @@ test('按配置附加 typeid/num/page，并按编号展示多条十万个为什�
       '宁可让亲人责备。',
       '',
       '【电竞资讯】',
-      '《Apex英雄》封禁多个开挂者',
+      '[《Apex英雄》封禁多个开挂者](https://dj.sina.com.cn/article/nkezefv8241727.shtml)',
       '反作弊措施已奏效。',
       '来源：新浪电竞 · 2021-03-18 16:35',
     ].join('\n'),
@@ -242,6 +285,7 @@ test('TENWHY_TYPEID=0 与空白参数不随请求发送', async () => {
     now: morningNow,
     fetchImpl,
     logger: makeLogger(),
+    sleep: noSleep,
   });
 
   assert.equal(exitCode, 0);
@@ -258,6 +302,7 @@ test('单项失败仍推送并返回 1，失败段落显示占位提示', async 
     now: eveningNow,
     fetchImpl,
     logger,
+    sleep: noSleep,
   });
 
   assert.equal(exitCode, 1);
@@ -267,7 +312,12 @@ test('单项失败仍推送并返回 1，失败段落显示占位提示', async 
   assert.equal(payload.message.includes('【十万个为什么】\n暂时获取失败，请稍后再试。'), true);
   assert.equal(payload.message.includes('【健康小提示】\n多喝水。'), true);
   assert.equal(payload.message.includes('【生活小窍门】\n煮蛋加盐。'), true);
-  assert.equal(payload.message.includes('【电竞资讯】\n《Apex英雄》封禁多个开挂者'), true);
+  assert.equal(
+    payload.message.includes(
+      '【电竞资讯】\n[《Apex英雄》封禁多个开挂者](https://dj.sina.com.cn/article/nkezefv8241727.shtml)',
+    ),
+    true,
+  );
   assert.equal(logger.messages.some((message) => message.includes('获取失败：十万个为什么')), true);
   assert.equal(logger.messages.every((message) => !message.includes('test-api-key')), true);
 });
@@ -284,7 +334,7 @@ test('所有内容全部失败时不推送并返回 1', async () => {
   const { fetchImpl, calls } = makeFetch({ failures });
   const logger = makeLogger();
 
-  const exitCode = await run({ slot: 'morning', env: baseEnv, now: morningNow, fetchImpl, logger });
+  const exitCode = await run({ slot: 'morning', env: baseEnv, now: morningNow, fetchImpl, logger, sleep: noSleep });
 
   assert.equal(exitCode, 1);
   assert.equal(calls.api.length, 6);
@@ -300,7 +350,7 @@ test('ntfy 发布失败时抛出错误', async () => {
   const logger = makeLogger();
 
   await assert.rejects(
-    run({ slot: 'morning', env: baseEnv, now: morningNow, fetchImpl, logger }),
+    run({ slot: 'morning', env: baseEnv, now: morningNow, fetchImpl, logger, sleep: noSleep }),
     /ntfy 发布失败（HTTP 500）/,
   );
 });
