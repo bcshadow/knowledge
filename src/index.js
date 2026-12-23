@@ -93,17 +93,10 @@ export async function run({
         sleep,
       });
 
-      if (item.id === 'tenwhy') {
-        sections.push({
-          heading: item.heading,
-          body: formatEntries(data.entries),
-        });
-      } else {
-        sections.push({
-          heading: item.heading,
-          body: data.entries[0].content,
-        });
-      }
+      sections.push({
+        heading: item.heading,
+        body: formatEntries(data.entries),
+      });
       logger.info(`已获取：${item.heading}`);
     } catch (error) {
       failedHeadings.push(item.heading);
@@ -116,7 +109,7 @@ export async function run({
   }
 
   if (failedHeadings.length === ITEMS.length) {
-    logger.error('三项内容全部获取失败，跳过 ntfy 推送');
+    logger.error('所有内容全部获取失败，跳过 ntfy 推送');
     return 1;
   }
 

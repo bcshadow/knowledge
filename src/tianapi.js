@@ -11,6 +11,10 @@ function requireText(value, field) {
   return value.trim();
 }
 
+function optionalText(value) {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
 function parseTenwhy(result) {
   const list = result?.list;
   if (!Array.isArray(list) || list.length === 0) {
@@ -27,6 +31,46 @@ function parseTenwhy(result) {
 function parseContent(result) {
   return {
     entries: [{ content: requireText(result?.content, 'result.content') }],
+  };
+}
+
+function parseDialogue(result) {
+  const lines = [requireText(result?.dialogue, 'result.dialogue')];
+  const english = optionalText(result?.english);
+  if (english) {
+    lines.push(english);
+  }
+  return {
+    entries: [{ title: optionalText(result?.source), content: lines.join('\n') }],
+  };
+}
+
+function parseEnmaxim(result) {
+  return {
+    entries: [
+      {
+        title: requireText(result?.en, 'result.en'),
+        content: requireText(result?.zh, 'result.zh'),
+      },
+    ],
+  };
+}
+
+function parseEsports(result) {
+  const list = result?.list;
+  if (!Array.isArray(list) || list.length === 0) {
+    throw new Error('字段 result.list 缺失或为空');
+  }
+  return {
+    entries: list.map((entry, index) => {
+      const title = requireText(entry?.title, `result.list[${index}].title`);
+      const description = optionalText(entry?.description);
+      const source = optionalText(entry?.source);
+      const ctime = optionalText(entry?.ctime);
+      const meta = [source, ctime].filter(Boolean).join(' · ');
+      const parts = [description, meta ? `来源：${meta}` : null].filter(Boolean);
+      return { title, content: parts.join('\n') || '暂无描述' };
+    }),
   };
 }
 
@@ -48,6 +92,25 @@ export const ITEMS = [
     heading: '生活小窍门',
     path: '/qiaomen/index',
     parse: parseContent,
+  },
+  {
+    id: 'dialogue',
+    heading: '经典台词',
+    path: '/dialogue/index',
+    parse: parseDialogue,
+  },
+  {
+    id: 'enmaxim',
+    heading: '英语格言',
+    path: '/enmaxim/index',
+    parse: parseEnmaxim,
+  },
+  {
+    id: 'esports',
+    heading: '电竞资讯',
+    path: '/esports/index',
+    params: { num: 10, form: 1, page: 1 },
+    parse: parseEsports,
   },
 ];
 
@@ -113,7 +176,7 @@ export async function fetchItem(
   item,
   {
     apiKey,
-    params = {},
+    params = item.params ?? {},
     fetchImpl = fetch,
     baseUrl = DEFAULT_BASE_URL,
     timeoutMs = DEFAULT_TIMEOUT_MS,

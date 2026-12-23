@@ -9,11 +9,12 @@ const jsonResponse = (body, status = 200) =>
     headers: { 'Content-Type': 'application/json' },
   });
 
-test('GET 三个接口并解析成功返回', async (t) => {
+test('GET 六个接口并解析成功返回', async (t) => {
   const cases = [
     {
       id: 'tenwhy',
       path: '/tenwhy/index',
+      expectedParams: {},
       payload: {
         code: 200,
         msg: 'success',
@@ -28,14 +29,86 @@ test('GET 三个接口并解析成功返回', async (t) => {
     {
       id: 'healthtip',
       path: '/healthtip/index',
+      expectedParams: {},
       payload: { code: 200, msg: 'success', result: { content: '久坐后起来活动一下。' } },
       expected: { entries: [{ content: '久坐后起来活动一下。' }] },
     },
     {
       id: 'qiaomen',
       path: '/qiaomen/index',
+      expectedParams: {},
       payload: { code: 200, msg: 'success', result: { content: '煮蛋时加一点盐。' } },
       expected: { entries: [{ content: '煮蛋时加一点盐。' }] },
+    },
+    {
+      id: 'dialogue',
+      path: '/dialogue/index',
+      expectedParams: {},
+      payload: {
+        code: 200,
+        msg: 'success',
+        result: {
+          type: 1,
+          source: '夏日的么么茶',
+          dialogue: '你不要对我这么好。',
+          english: 'Don’t be so nice to me.',
+        },
+      },
+      expected: {
+        entries: [
+          {
+            title: '夏日的么么茶',
+            content: '你不要对我这么好。\nDon’t be so nice to me.',
+          },
+        ],
+      },
+    },
+    {
+      id: 'enmaxim',
+      path: '/enmaxim/index',
+      expectedParams: {},
+      payload: {
+        code: 200,
+        msg: 'success',
+        result: {
+          en: 'Better be blamed by our kith and kin.',
+          zh: '宁可让亲人责备。',
+        },
+      },
+      expected: {
+        entries: [
+          { title: 'Better be blamed by our kith and kin.', content: '宁可让亲人责备。' },
+        ],
+      },
+    },
+    {
+      id: 'esports',
+      path: '/esports/index',
+      expectedParams: { num: '10', form: '1', page: '1' },
+      payload: {
+        code: 200,
+        msg: 'success',
+        result: {
+          list: [
+            {
+              title: '《Apex英雄》封禁多个开挂者',
+              description: '重生娱乐采取反作弊措施。',
+              source: '新浪电竞',
+              ctime: '2021-03-18 16:35',
+            },
+          ],
+          allnum: 500,
+          curpage: 1,
+        },
+      },
+      expected: {
+        entries: [
+          {
+            title: '《Apex英雄》封禁多个开挂者',
+            content: '重生娱乐采取反作弊措施。\n来源：新浪电竞 · 2021-03-18 16:35',
+          },
+        ],
+      },
     },
   ];
 
@@ -56,8 +129,11 @@ test('GET 三个接口并解析成功返回', async (t) => {
       const url = new URL(captured.url);
       assert.equal(url.origin, 'https://apis.tianapi.com');
       assert.equal(url.pathname, testCase.path);
-      assert.deepEqual([...url.searchParams.keys()], ['key']);
       assert.equal(url.searchParams.get('key'), 'secret-key');
+      assert.deepEqual(Object.fromEntries(url.searchParams.entries()), {
+        key: 'secret-key',
+        ...testCase.expectedParams,
+      });
       assert.equal(captured.init.method, 'GET');
     });
   }
@@ -161,6 +237,19 @@ test('缺少列表或正文时视为格式异常且不重试', async (t) => {
     },
     { name: 'healthtip 正文为空', id: 'healthtip', result: { content: '   ' } },
     { name: 'qiaomen 缺少正文', id: 'qiaomen', result: {} },
+    { name: 'dialogue 缺少台词', id: 'dialogue', result: { source: '', english: '' } },
+    { name: 'enmaxim 缺少英文', id: 'enmaxim', result: { zh: '只有中文' } },
+    { name: 'esports 空列表', id: 'esports', result: { list: [] } },
+    {
+      name: 'esports 后续条目缺少标题',
+      id: 'esports',
+      result: {
+        list: [
+          { title: '第一条', description: '内容' },
+          { title: '', description: '内容' },
+        ],
+      },
+    },
   ];
 
   for (const testCase of cases) {

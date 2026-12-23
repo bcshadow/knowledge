@@ -39,6 +39,36 @@ function makeFetch({
         },
         '/healthtip/index': { code: 200, msg: 'success', result: { content: '多喝水。' } },
         '/qiaomen/index': { code: 200, msg: 'success', result: { content: '煮蛋加盐。' } },
+        '/dialogue/index': {
+          code: 200,
+          msg: 'success',
+          result: {
+            source: '夏日的么么茶',
+            dialogue: '你不要对我这么好。',
+            english: 'Don’t be so nice to me.',
+          },
+        },
+        '/enmaxim/index': {
+          code: 200,
+          msg: 'success',
+          result: { en: 'Better be blamed by our kith and kin.', zh: '宁可让亲人责备。' },
+        },
+        '/esports/index': {
+          code: 200,
+          msg: 'success',
+          result: {
+            list: [
+              {
+                title: '《Apex英雄》封禁多个开挂者',
+                description: '反作弊措施已奏效。',
+                source: '新浪电竞',
+                ctime: '2021-03-18 16:35',
+              },
+            ],
+            allnum: 500,
+            curpage: 1,
+          },
+        },
       };
       return new Response(JSON.stringify(responses[parsed.pathname]), { status: 200 });
     }
@@ -65,7 +95,7 @@ function makeLogger() {
   };
 }
 
-test('未配置 TENWHY_* 时不传额外参数，三项成功只发送一条通知并返回 0', async () => {
+test('六项成功只发送一条通知并返回 0，电竞资讯使用固定参数', async () => {
   const { fetchImpl, calls } = makeFetch();
   const logger = makeLogger();
 
@@ -74,12 +104,29 @@ test('未配置 TENWHY_* 时不传额外参数，三项成功只发送一条通�
   assert.equal(exitCode, 0);
   assert.deepEqual(
     calls.api.map((call) => call.path),
-    ['/tenwhy/index', '/healthtip/index', '/qiaomen/index'],
+    [
+      '/tenwhy/index',
+      '/healthtip/index',
+      '/qiaomen/index',
+      '/dialogue/index',
+      '/enmaxim/index',
+      '/esports/index',
+    ],
   );
   for (const call of calls.api) {
     assert.equal(call.method, 'GET');
-    assert.deepEqual(call.params, { key: 'test-api-key' });
   }
+  assert.deepEqual(calls.api[0].params, { key: 'test-api-key' });
+  assert.deepEqual(calls.api[1].params, { key: 'test-api-key' });
+  assert.deepEqual(calls.api[2].params, { key: 'test-api-key' });
+  assert.deepEqual(calls.api[3].params, { key: 'test-api-key' });
+  assert.deepEqual(calls.api[4].params, { key: 'test-api-key' });
+  assert.deepEqual(calls.api[5].params, {
+    key: 'test-api-key',
+    num: '10',
+    form: '1',
+    page: '1',
+  });
   assert.equal(calls.ntfy.length, 1);
   assert.equal(calls.ntfy[0].method, 'POST');
   assert.equal(calls.ntfy[0].url, 'https://ntfy.sh/');
@@ -96,6 +143,20 @@ test('未配置 TENWHY_* 时不传额外参数，三项成功只发送一条通�
       '',
       '【生活小窍门】',
       '煮蛋加盐。',
+      '',
+      '【经典台词】',
+      '夏日的么么茶',
+      '你不要对我这么好。',
+      'Don’t be so nice to me.',
+      '',
+      '【英语格言】',
+      'Better be blamed by our kith and kin.',
+      '宁可让亲人责备。',
+      '',
+      '【电竞资讯】',
+      '《Apex英雄》封禁多个开挂者',
+      '反作弊措施已奏效。',
+      '来源：新浪电竞 · 2021-03-18 16:35',
     ].join('\n'),
   });
   assert.equal(logger.messages.some((message) => message.includes('已推送：每日早报')), true);
@@ -148,6 +209,20 @@ test('按配置附加 typeid/num/page，并按编号展示多条十万个为什�
       '',
       '【生活小窍门】',
       '煮蛋加盐。',
+      '',
+      '【经典台词】',
+      '夏日的么么茶',
+      '你不要对我这么好。',
+      'Don’t be so nice to me.',
+      '',
+      '【英语格言】',
+      'Better be blamed by our kith and kin.',
+      '宁可让亲人责备。',
+      '',
+      '【电竞资讯】',
+      '《Apex英雄》封禁多个开挂者',
+      '反作弊措施已奏效。',
+      '来源：新浪电竞 · 2021-03-18 16:35',
     ].join('\n'),
   });
 });
@@ -192,22 +267,30 @@ test('单项失败仍推送并返回 1，失败段落显示占位提示', async 
   assert.equal(payload.message.includes('【十万个为什么】\n暂时获取失败，请稍后再试。'), true);
   assert.equal(payload.message.includes('【健康小提示】\n多喝水。'), true);
   assert.equal(payload.message.includes('【生活小窍门】\n煮蛋加盐。'), true);
+  assert.equal(payload.message.includes('【电竞资讯】\n《Apex英雄》封禁多个开挂者'), true);
   assert.equal(logger.messages.some((message) => message.includes('获取失败：十万个为什么')), true);
   assert.equal(logger.messages.every((message) => !message.includes('test-api-key')), true);
 });
 
-test('三项全部失败时不推送并返回 1', async () => {
-  const failures = new Set(['/tenwhy/index', '/healthtip/index', '/qiaomen/index']);
+test('所有内容全部失败时不推送并返回 1', async () => {
+  const failures = new Set([
+    '/tenwhy/index',
+    '/healthtip/index',
+    '/qiaomen/index',
+    '/dialogue/index',
+    '/enmaxim/index',
+    '/esports/index',
+  ]);
   const { fetchImpl, calls } = makeFetch({ failures });
   const logger = makeLogger();
 
   const exitCode = await run({ slot: 'morning', env: baseEnv, now: morningNow, fetchImpl, logger });
 
   assert.equal(exitCode, 1);
-  assert.equal(calls.api.length, 3);
+  assert.equal(calls.api.length, 6);
   assert.equal(calls.ntfy.length, 0);
   assert.equal(
-    logger.messages.some((message) => message.includes('三项内容全部获取失败，跳过 ntfy 推送')),
+    logger.messages.some((message) => message.includes('所有内容全部获取失败，跳过 ntfy 推送')),
     true,
   );
 });
