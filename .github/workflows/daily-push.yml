@@ -1,10 +1,8 @@
 name: 每日知识推送
 
 on:
-  schedule:
-    # GitHub Actions 的 cron 使用 UTC，以下两条分别对应北京时间 08:30 和 22:00
-    - cron: '30 0 * * *'  # 北京时间每天 08:30
-    - cron: '0 14 * * *'  # 北京时间每天 22:00
+  # 定时触发由 cron-job.org 调用 GitHub workflow_dispatch API 完成，
+  # 不使用 GitHub Actions 的 schedule，以避免高峰期延迟与重复推送。
   workflow_dispatch:
     inputs:
       slot:
@@ -45,9 +43,9 @@ jobs:
           node-version: '22'
 
       - name: 推送早报（北京时间 08:30）
-        if: github.event.schedule == '30 0 * * *' || inputs.slot == 'morning'
+        if: inputs.slot == 'morning'
         run: node src/index.js morning
 
       - name: 推送晚报（北京时间 22:00）
-        if: github.event.schedule == '0 14 * * *' || inputs.slot == 'evening'
+        if: inputs.slot == 'evening'
         run: node src/index.js evening

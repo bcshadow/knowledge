@@ -41,14 +41,14 @@
 
 ## 定时规则
 
-GitHub Actions 的 cron 使用 UTC，本项目已按北京时间（UTC+8）换算：
+定时由免费服务 [cron-job.org](https://cron-job.org/) 按北京时间触发，调用 GitHub 的 `workflow_dispatch` API 启动工作流，可直接在 cron-job.org 中选择 `Asia/Shanghai` 时区，无需换算 UTC：
 
-| 北京时间 | cron（UTC） | 执行参数 |
+| 北京时间 | cron-job.org 时区 | `inputs.slot` |
 | --- | --- | --- |
-| 每天 08:30 | `30 0 * * *` | `morning` |
-| 每天 22:00 | `0 14 * * *` | `evening` |
+| 每天 08:30 | `Asia/Shanghai` | `morning` |
+| 每天 22:00 | `Asia/Shanghai` | `evening` |
 
-也可以在 Actions 页面手动触发并选择 `morning` 或 `evening`。
+GitHub Actions 本身不再配置 `schedule` 触发器，以避免高峰期延迟数小时或与外部定时重复推送。也可以在 Actions 页面手动触发并选择 `morning` 或 `evening`。
 
 ## 部署步骤
 
@@ -93,15 +93,64 @@ GitHub Actions 的 cron 使用 UTC，本项目已按北京时间（UTC+8）换�
 
 十万个为什么的三个参数都是可选的：全部留空时，请求只带 `key`，由接口随机返回一条；只有填写后才会随请求发送。GitHub Variables 中留空或删除该变量都视为不传该参数。参数值不合法（例如 `TENWHY_NUM=11` 或 `TENWHY_TYPEID=12`）时，脚本会在启动时直接报错并停止执行，不会静默忽略。
 
-定时工作流只有在默认分支上才会生效。
+工作流只有在默认分支上才会被外部触发。
 
-### 4. 触发验证
+### 4. 配置 cron-job.org 定时触发
 
-1. 打开仓库的 **Actions** 页面，选择「每日知识推送」。
-2. 点击 **Run workflow**，选择 `morning` 或 `evening` 后运行。
-3. 运行成功后在已订阅的 ntfy 客户端中确认收到通知。
+GitHub Actions 自带的 `schedule` 在高峰期可能延迟数小时，因此本项目改用 cron-job.org 准点触发。cron-job.org 免费、无需绑卡，每天 2 次请求远低于其额度。
 
-手动验证通过后，两条 cron 会每天自动执行。
+#### 4.1 创建 GitHub 触发令牌（fine-grained PAT）
+
+cron-job.org 需要一个令牌来调用 GitHub API。按最小权限原则创建：
+
+1. 打开 [Fine-grained tokens](https://github.com/settings/personal-access-tokens/new)。
+2. **Token name**：例如 `knowledge-scheduler`。
+3. **Resource owner**：选择 `bcshadow`。
+4. **Repository access**：选 **Only select repositories**，只勾选 `knowledge`。
+5. **Repository permissions**：只把 **Actions** 设为 **Read and write**（Metadata 只读由 GitHub 自动添加，不用改）。
+6. **Expiration**：设置一个有效期，到期前记得轮换。
+7. 生成后复制 `github_pat_...` 开头的令牌。**它只填到 cron-job.org 的请求头里，不要提交到仓库、聊天或截图。**
+
+这个令牌只能触发 `knowledge` 仓库的 Actions，不能读取你的代码或 Secrets。
+
+#### 4.2 在 cron-job.org 创建两个任务
+
+注册并登录 [cron-job.org](https://cron-job.org/en/)，创建两个任务。两个任务共用 URL 和请求头，仅时间和请求体不同：
+
+- **URL**（两者相同）：
+  ```text
+  https://api.github.com/repos/bcshadow/knowledge/actions/workflows/daily-push.yml/dispatches
+  ```
+- **Schedule / 时区**：选 `Asia/Shanghai`
+  - 早报任务：每天 `08:30`
+  - 晚报任务：每天 `22:00`
+- **Advanced → Request method**：`POST`
+- **Advanced → Request body**：
+  - 早报：`{"ref":"master","inputs":{"slot":"morning"}}`
+  - 晚报：`{"ref":"master","inputs":{"slot":"evening"}}`
+- **Advanced → Headers**（两者相同）：
+
+  | Header | 值 |
+  | --- | --- |
+  | `Authorization` | `Bearer ` 后紧接 4.1 生成的令牌（例如 `Bearer github_pat_xxxx`） |
+  | `Accept` | `application/vnd.github+json` |
+  | `Content-Type` | `application/json` |
+  | `X-GitHub-Api-Version` | `2022-11-28` |
+
+- 建议开启失败通知（Failure notification），并可在 cron-job.org 查看每次执行历史和响应。
+- 创建后先确认「Next executions」显示的是北京时间 08:30 和 22:00，而不是每小时执行。
+
+如果仓库默认分支不是 `master`，把请求体中的 `ref` 改为对应的分支名。
+
+#### 4.3 验证
+
+1. 在 cron-job.org 对任务执行 **Test run**，执行历史应返回 **HTTP 204**。
+2. 打开仓库 **Actions** 页面，应出现由 `workflow_dispatch` 触发的运行记录。
+3. 在已订阅的 ntfy 客户端确认收到通知。
+
+首次验证通过后，cron-job.org 会每天按北京时间 08:30 和 22:00 自动触发；GitHub Actions 页面也可以随时手动触发补发。
+
+> 说明：cron-job.org 不能保证毫秒级准点，高峰期可能有几十秒的偏差，但不会再出现 GitHub `schedule` 那样延迟数小时的情况。GitHub 收到触发后启动 runner 还需十几秒。
 
 ## 本地运行
 
@@ -182,14 +231,21 @@ npm test
 - 检查订阅的服务器和 topic 是否与配置一致，公共 topic 区分大小写。
 - 返回 HTTP 401/403 时，检查 `NTFY_TOKEN` 是否有对应 topic 的发布权限，并确认服务地址正确。
 
+**cron-job.org 触发失败（不是 204）**
+
+- `401` / `403`：检查 fine-grained PAT 是否有效、是否过期、是否只授权了 `knowledge` 仓库且具备 **Actions: Read and write**；`Authorization` 头必须是 `Bearer ` 加令牌，注意中间有空格。
+- `404`：检查 URL 中的仓库名 `bcshadow/knowledge` 和工作流文件名 `daily-push.yml`。
+- `422`：检查请求体 JSON 格式，以及 `inputs.slot` 是否为 `morning` 或 `evening`。
+- 令牌泄露或需要停用定时：删除 GitHub 上的 fine-grained PAT，或关闭 cron-job.org 的两个任务即可。cron-job.org 连续失败超过 25 次会自动停用任务。
+
 **定时推送时间有偏差**
 
-GitHub Actions 的 `schedule` 在高峰期可能延迟数分钟，不能保证精确到分钟。如果以后需要严格准点，需要改用外部调度器调用本项目的脚本或工作流。公共仓库连续 60 天没有仓库活动时，GitHub 可能自动停用定时工作流，重新启用即可。
+cron-job.org 在高峰期可能有几十秒偏差，GitHub 启动 runner 还需十几秒，因此不能保证精确到秒。如果某次漏发，可以在 Actions 页面手动触发对应时段补发。
 
 ## 项目结构
 
 ```text
-.github/workflows/daily-push.yml  # 两条定时 cron、手动触发与推送步骤
+.github/workflows/daily-push.yml  # workflow_dispatch 触发与早晚推送步骤
 src/tianapi.js                    # 三个接口的 GET 请求、参数附加、校验与重试
 src/message.js                    # 北京时间标题、多条编号、正文拼装与 3800 字节裁剪
 src/ntfy.js                       # ntfy JSON 发布与可选 Bearer 鉴权
